@@ -1,29 +1,44 @@
 # esphome-led-mapper
 
 Camera-based 2D/3D position mapping for individually addressable LEDs
-(WS2812B etc.) controlled by [ESPHome](https://esphome.io) — the same idea
-as Twinkly's app-based mapping, but DIY and open.
+(WS2812B etc.) — the same idea as Twinkly's app-based mapping, but DIY and
+open. Two backends, same raw mapping format:
+
+- **[ESPHome](https://esphome.io)** — a custom native-API config, output
+  feeds an ESPHome `addressable_light` display's `pixel_mapper` lambda.
+- **[WLED](https://kno.wled.ge)** — stock firmware, driven entirely over
+  its existing JSON API, output is a WLED `ledmap.json`.
+
+Pick whichever you already run; see `wled/README.md` for the WLED-specific
+steps. The rest of this README covers the ESPHome backend.
 
 ## How it works
 
 1. The ESP device runs an ESPHome config exposing a **custom native API
    service** (`set_single_pixel`) that lights exactly one LED at a time at
-   full white, and a `clear_all` service to blank the strip.
-2. A Python script (`mapper/capture_map.py`) connects to the device over
-   the ESPHome native API, steps through every LED index, and for each one:
+   full white, and a `clear_all` service to blank the strip. (The WLED
+   backend does the equivalent over WLED's own JSON API instead — no
+   firmware config needed there.)
+2. A Python script (`mapper/capture_map.py`, or `capture_map_wled.py` for
+   WLED) connects to the device, steps through every LED index, and for
+   each one:
    - clears the strip
    - lights just that LED
    - grabs a frame from a webcam/video
    - finds the brightest blob in the frame → (x, y) pixel coordinate
 3. The result is saved as `mappings/<name>.json`: a list of
-   `{index, x, y, found}` for every LED.
-4. `mapper/generate_pixel_mapper.py` turns that raw mapping into:
-   - a normalized grid size (`width` × `height`)
-   - a C++ snippet you can drop straight into an ESPHome
-     [`addressable_light` display](https://esphome.io/components/display/addressable_light)
-     as a `pixel_mapper` lambda, so you can run arbitrary 2D/3D-aware
-     effects (snowfall, plasma, comet, sound-reactive) using real
-     physical LED positions instead of wiring order.
+   `{index, x, y, found}` for every LED. Both capture scripts write this
+   same format, so either one can feed either generator below.
+4. `mapper/generate_pixel_mapper.py` (ESPHome) or
+   `mapper/generate_wled_ledmap.py` (WLED) turn that raw mapping into a
+   normalized grid (`width` × `height`) and:
+   - **ESPHome**: a C++ snippet for an
+     [`addressable_light` display](https://esphome.io/components/display/addressable_light)'s
+     `pixel_mapper` lambda, so you can run arbitrary 2D/3D-aware effects
+     (snowfall, plasma, comet, sound-reactive) using real physical LED
+     positions instead of wiring order.
+   - **WLED**: a `ledmap.json` so WLED's built-in 2D effects address
+     pixels by physical position instead of wiring order.
 
 ## Status
 
@@ -35,14 +50,18 @@ battle-tested tool. Known rough edges are listed under "Next steps" below.
 
 ```
 esphome/
-  led-mapper-example.yaml   # ESPHome config: strip + mapping API services
-  secrets.yaml.example      # template for secrets.yaml (wifi, API key, OTA)
+  led-mapper-example.yaml    # ESPHome config: strip + mapping API services
+  secrets.yaml.example       # template for secrets.yaml (wifi, API key, OTA)
+wled/
+  README.md                  # WLED-specific setup + usage (no firmware config needed)
 mapper/
   requirements.txt
-  capture_map.py            # steps through LEDs, captures frames, builds raw mapping
-  generate_pixel_mapper.py  # raw mapping -> ESPHome pixel_mapper lambda + grid
+  capture_map.py             # ESPHome: steps through LEDs, captures frames, builds raw mapping
+  capture_map_wled.py        # WLED: same, driven over WLED's JSON API
+  generate_pixel_mapper.py   # raw mapping -> ESPHome pixel_mapper lambda + grid
+  generate_wled_ledmap.py    # raw mapping -> WLED ledmap.json
 mappings/
-  .gitkeep                  # captured mapping JSON files land here
+  .gitkeep                   # captured mapping JSON files land here
 ```
 
 ## Hardware assumptions
@@ -90,6 +109,13 @@ python generate_pixel_mapper.py ../mappings/tree.json --width 16 --height 16
 This prints a `pixel_mapper` lambda and the matching `width`/`height` to
 paste into an `addressable_light` display block, plus (with `--output`) the
 same grid as JSON for use in your own custom effects.
+
+## WLED backend
+
+If you'd rather use stock WLED firmware instead of ESPHome, see
+`wled/README.md` — same capture-and-generate flow, driven entirely over
+WLED's JSON API (`capture_map_wled.py` + `generate_wled_ledmap.py`), no
+firmware config required.
 
 ## Next steps / known gaps
 

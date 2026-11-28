@@ -1,3 +1,7 @@
-aioesphomeapi>=24.0.0
 opencv-python>=4.9.0
-numpy>=1.26.0
+
+# ESPHome backend (capture_map.py)
+aioesphomeapi>=24.0.0
+
+# WLED backend (capture_map_wled.py)
+requests>=2.31.0
