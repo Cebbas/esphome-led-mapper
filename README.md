@@ -12,6 +12,36 @@ open. Two backends, same raw mapping format:
 Pick whichever you already run; see `wled/README.md` for the WLED-specific
 steps. The rest of this README covers the ESPHome backend.
 
+## Home Assistant integration (HACS)
+
+The repo is also a HACS custom integration (`custom_components/led_mapper`)
+that adds a **LED Mapper** page to the Home Assistant sidebar. Open it on
+your phone, point the camera at the lights and it does everything the
+scripts do - no computer, no OpenCV (the image analysis runs in the
+browser).
+
+1. HACS -> Custom repositories -> add this repo as an *Integration*, install,
+   restart Home Assistant. (The repo is private, which HACS cannot read by
+   itself - make it public, or use a helper such as "Private Integrations".)
+2. Settings -> Devices & services -> Add integration -> **LED Mapper**, pick
+   WLED (host, segment) or ESPHome (device name, LED count). ESPHome nodes
+   must be flashed from `esphome/led-mapper-example.yaml`, which provides the
+   services the integration calls.
+3. Open **LED Mapper** in the sidebar, start the camera, map the view, check
+   the picture, save it. For a tree repeat from 4 sides, then press
+   *Show 3D preview*.
+4. Generate a WLED `ledmap.json` (or *Install ledmap on WLED* to upload it),
+   or an ESPHome `pixel_mapper`.
+
+The browser only allows camera access on **HTTPS** pages (Nabu Casa, a
+reverse proxy) or in the companion app with camera permission granted. Mapped
+views are stored in Home Assistant, so they survive restarts.
+
+Status: written without a Home Assistant test instance - the mapping maths
+and the browser image analysis are tested against simulated data, the
+Home Assistant glue (config flow, websocket commands, panel registration)
+is not. Expect to report a bug or two.
+
 ## How it works
 
 1. The ESP device runs an ESPHome config exposing a **custom native API
@@ -54,6 +84,8 @@ esphome/
   secrets.yaml.example       # template for secrets.yaml (wifi, API key, OTA)
 wled/
   README.md                  # WLED-specific setup + usage (no firmware config needed)
+custom_components/led_mapper/   # HACS integration: sidebar panel, config flow, mapping logic
+hacs.json
 mapper/
   requirements.txt
   structured_light.py        # shared binary/Gray-code blob detection + decode logic

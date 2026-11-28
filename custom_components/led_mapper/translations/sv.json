@@ -1,0 +1,27 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "LED Mapper",
+        "description": "Vilken typ av LED-styrenhet vill du mappa?",
+        "menu_options": {"wled": "WLED", "esphome": "ESPHome"}
+      },
+      "wled": {
+        "title": "WLED",
+        "description": "Segment 0 täcker normalt hela strippen. Lämna antal LEDs på 0 för att läsa det från enheten.",
+        "data": {"host": "Värdnamn eller IP", "segment_id": "Segment-id", "num_leds": "Antal LEDs"}
+      },
+      "esphome": {
+        "title": "ESPHome",
+        "description": "Noden måste vara flashad från esphome/led-mapper-example.yaml (den ger tjänsterna set_single_pixel och clear_all). Ange enhetsnamnet som i ESPHome, t.ex. led-mapper.",
+        "data": {"esphome_node": "ESPHome-enhetens namn", "num_leds": "Antal LEDs"}
+      }
+    },
+    "error": {
+      "cannot_connect": "Kunde inte nå WLED-enheten.",
+      "no_leds": "Antal LEDs måste vara större än 0.",
+      "service_not_found": "Hittade ingen set_single_pixel-tjänst för den enheten. Kontrollera namnet och att ESPHome-enheten är online och flashad från exempel-configen."
+    },
+    "abort": {"already_configured": "Den här strippen är redan tillagd."}
+  }
+}

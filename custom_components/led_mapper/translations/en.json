@@ -1,0 +1,27 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "LED Mapper",
+        "description": "Which kind of LED controller do you want to map?",
+        "menu_options": {"wled": "WLED", "esphome": "ESPHome"}
+      },
+      "wled": {
+        "title": "WLED",
+        "description": "Segment 0 normally covers the whole strip. Leave the LED count at 0 to read it from the device.",
+        "data": {"host": "Host or IP", "segment_id": "Segment id", "num_leds": "Number of LEDs"}
+      },
+      "esphome": {
+        "title": "ESPHome",
+        "description": "The node must be flashed from esphome/led-mapper-example.yaml (it provides the set_single_pixel and clear_all services). Enter the device name as in ESPHome, e.g. led-mapper.",
+        "data": {"esphome_node": "ESPHome device name", "num_leds": "Number of LEDs"}
+      }
+    },
+    "error": {
+      "cannot_connect": "Could not reach the WLED device.",
+      "no_leds": "Number of LEDs must be greater than 0.",
+      "service_not_found": "No set_single_pixel service found for that device. Check the name and that the ESPHome device is online and flashed from the example config."
+    },
+    "abort": {"already_configured": "This strip is already set up."}
+  }
+}

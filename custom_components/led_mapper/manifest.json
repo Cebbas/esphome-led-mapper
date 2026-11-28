@@ -1,0 +1,13 @@
+{
+  "domain": "led_mapper",
+  "name": "LED Mapper",
+  "codeowners": ["@Cebbas"],
+  "config_flow": true,
+  "dependencies": ["http", "websocket_api", "frontend", "panel_custom"],
+  "documentation": "https://github.com/Cebbas/esphome-led-mapper",
+  "integration_type": "service",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/Cebbas/esphome-led-mapper/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}
