@@ -62,6 +62,8 @@ mapper/
   capture_map_wled_fast.py     # WLED, fast: same idea over WLED's JSON API
   capture_map_wled.py          # WLED, slow: one capture per LED (fallback)
   visualize_mapping.py        # draw the mapping on its reference photo to sanity-check it
+  combine_views.py            # several camera angles -> 3D mapping + unwrapped 2D mapping
+  visualize_3d.py             # 3D mapping -> drag-to-rotate HTML preview
   generate_pixel_mapper.py    # raw mapping -> ESPHome pixel_mapper lambda + grid
   generate_wled_ledmap.py     # raw mapping -> WLED ledmap.json
 mappings/
@@ -152,6 +154,43 @@ This prints a `pixel_mapper` lambda and the matching `width`/`height` to
 paste into an `addressable_light` display block, plus (with `--output`) the
 same grid as JSON for use in your own custom effects.
 
+## Mapping all the way around a tree (3D)
+
+A single camera view can't see the back of a tree. Instead, capture from
+several sides and combine them. Leave the tree and strip alone and move
+only the camera, in a circle around it: same height, same distance, same
+zoom, aimed at the middle of the tree (stand far back and zoom in a bit -
+the math assumes a flat, non-perspective view). Run any capture script
+once per position, always walking the same direction:
+
+```bash
+python capture_map_wled_fast.py --host wled-tree.local --num-leds 150 \
+    --camera 0 --output ../mappings/tree_0.json      # front
+# ...move the camera a quarter turn, then 90, 180, 270
+python combine_views.py \
+    --view 0=../mappings/tree_0.json   --view 90=../mappings/tree_90.json \
+    --view 180=../mappings/tree_180.json --view 270=../mappings/tree_270.json \
+    --output ../mappings/tree_3d.json
+python visualize_3d.py ../mappings/tree_3d.json     # open the HTML, drag to rotate
+```
+
+Two outputs come out of `combine_views.py`:
+
+- `tree_3d.json` - x/y/z per LED (pixels, origin on the tree's axis), with
+  which views saw each LED. LEDs seen from two non-opposite views are
+  solved exactly; LEDs seen from only one are placed on the camera-facing
+  side using the tree radius at that height (shown in red in the 3D
+  preview when you tick "highlight depth-estimated" - check those first).
+- `tree_3d_unwrapped.json` - the same LEDs as an ordinary 2D mapping where
+  x is the angle around the tree and y is height, so
+  `generate_wled_ledmap.py` / `generate_pixel_mapper.py` work on it
+  unchanged. Effects then run around the tree and up/down it. The seam
+  (left/right edge of the grid) is the direction of the first view.
+
+Two views (e.g. 0 and 90) work but leave more LEDs depth-estimated and can
+miss LEDs hidden from both; 4 views is a good default, more is better.
+`--auto-center` can help if the tree isn't centred in the frame.
+
 ## WLED backend
 
 If you'd rather use stock WLED firmware instead of ESPHome, see
@@ -167,8 +206,8 @@ firmware config required.
       plane's complement too and compare brightness *differences* rather
       than an absolute threshold (standard Gray-code structured-light
       practice) - more reliable under imperfect darkness
-- [ ] 3D mapping (multiple camera angles, like `aaknitt/pixel_mapper`) —
-      current version is 2D-only (single camera view)
+- [ ] Perspective-correct 3D (current multi-view combine assumes a far-away,
+      zoomed camera at the same height/distance for every angle)
 - [ ] Optional: auto-discover the device via mDNS instead of passing `--host`
 - [ ] Optional: live preview window showing detected point per LED for
       manual correction of misses
