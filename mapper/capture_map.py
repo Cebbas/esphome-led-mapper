@@ -35,6 +35,8 @@ from pathlib import Path
 import cv2
 from aioesphomeapi import APIClient
 
+from structured_light import find_brightest_point
+
 
 async def find_services(client):
     _entities, services = await client.list_entities_services()
@@ -58,18 +60,6 @@ def grab_stable_frame(cap, warmup_frames=2):
         if not ok:
             return None
     return frame
-
-
-def find_brightest_point(frame, blur_ksize=9):
-    """Return ((x, y), brightness) of the brightest spot in the frame.
-
-    Blurs first so a single hot pixel / sensor-noise outlier doesn't win
-    over an actual (larger) lit LED blob.
-    """
-    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-    blurred = cv2.GaussianBlur(gray, (blur_ksize, blur_ksize), 0)
-    _min_val, max_val, _min_loc, max_loc = cv2.minMaxLoc(blurred)
-    return max_loc, max_val
 
 
 async def capture_mapping(args):

@@ -22,6 +22,8 @@ from pathlib import Path
 import cv2
 import requests
 
+from structured_light import find_brightest_point
+
 
 def wled_post(host, payload, timeout=5):
     resp = requests.post(f"http://{host}/json/state", json=payload, timeout=timeout)
@@ -34,25 +36,26 @@ def set_pixel(host, segment_id, index, rgb):
 
 
 def clear_segment(host, segment_id, num_leds):
-    """Turn the strip on, force the segment to a solid black effect, and
-    blank every pixel individually so later per-pixel overrides via the
-    `i` field aren't immediately undone by the effect engine re-rendering."""
+    """Blank the strip and freeze the segment. WLED effects redraw every
+    pixel each frame, which would wipe pixels set through the `i` field, so
+    the segment is frozen (`frz`) after switching to a solid black effect.
+    Call release_segment() when done to unfreeze it again."""
     wled_post(
         host,
         {
             "on": True,
             "bri": 255,
             "transition": 0,
-            "seg": [
-                {
-                    "id": segment_id,
-                    "fx": 0,  # Solid
-                    "col": [[0, 0, 0]],
-                    "i": [0, num_leds, [0, 0, 0]],
-                }
-            ],
+            "seg": [{"id": segment_id, "frz": False, "fx": 0, "col": [[0, 0, 0]]}],
         },
     )
+    time.sleep(0.1)
+    wled_post(host, {"seg": [{"id": segment_id, "frz": True}]})
+    wled_post(host, {"seg": [{"id": segment_id, "i": [0, num_leds, [0, 0, 0]]}]})
+
+
+def release_segment(host, segment_id):
+    wled_post(host, {"seg": [{"id": segment_id, "frz": False}]})
 
 
 def grab_stable_frame(cap, warmup_frames=2):
@@ -64,18 +67,6 @@ def grab_stable_frame(cap, warmup_frames=2):
         if not ok:
             return None
     return frame
-
-
-def find_brightest_point(frame, blur_ksize=9):
-    """Return ((x, y), brightness) of the brightest spot in the frame.
-
-    Blurs first so a single hot pixel / sensor-noise outlier doesn't win
-    over an actual (larger) lit LED blob.
-    """
-    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-    blurred = cv2.GaussianBlur(gray, (blur_ksize, blur_ksize), 0)
-    _min_val, max_val, _min_loc, max_loc = cv2.minMaxLoc(blurred)
-    return max_loc, max_val
 
 
 def capture_mapping(args):
@@ -136,6 +127,7 @@ def capture_mapping(args):
               f"x={x} y={y} brightness={brightness:.0f}")
 
     clear_segment(args.host, args.segment_id, args.num_leds)
+    release_segment(args.host, args.segment_id)
     cap.release()
 
     missed = [p["index"] for p in points if not p["found"]]

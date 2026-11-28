@@ -49,15 +49,26 @@ def light_subset(host, segment_id, on_indices, num_leds):
 
 
 def clear_segment(host, segment_id, num_leds):
+    """Blank the strip and freeze the segment. WLED effects redraw every
+    pixel each frame, which would wipe pixels set through the `i` field, so
+    the segment is frozen (`frz`) after switching to a solid black effect.
+    Call release_segment() when done to unfreeze it again."""
     wled_post(
         host,
         {
             "on": True,
             "bri": 255,
             "transition": 0,
-            "seg": [{"id": segment_id, "fx": 0, "col": [[0, 0, 0]], "i": [0, num_leds, [0, 0, 0]]}],
+            "seg": [{"id": segment_id, "frz": False, "fx": 0, "col": [[0, 0, 0]]}],
         },
     )
+    time.sleep(0.1)
+    wled_post(host, {"seg": [{"id": segment_id, "frz": True}]})
+    wled_post(host, {"seg": [{"id": segment_id, "i": [0, num_leds, [0, 0, 0]]}]})
+
+
+def release_segment(host, segment_id):
+    wled_post(host, {"seg": [{"id": segment_id, "frz": False}]})
 
 
 def grab_stable_frame(cap, warmup_frames=2):
@@ -141,6 +152,7 @@ def capture_mapping(args):
         missed = [p["index"] for p in points if not p["found"]]
 
     clear_segment(args.host, args.segment_id, args.num_leds)
+    release_segment(args.host, args.segment_id)
     cap.release()
 
     if missed:

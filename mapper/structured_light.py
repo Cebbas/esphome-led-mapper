@@ -48,8 +48,10 @@ def find_blobs(frame, brightness_threshold, min_area=1):
     return blobs
 
 
-def sample_brightness(frame, x, y, radius=3):
-    """Average grayscale brightness in a small patch around (x, y)."""
+def sample_brightness(frame, x, y, radius=2):
+    """Peak grayscale brightness in a small patch around (x, y). Peak, not
+    average: a lit LED is only a few pixels wide, so a mean over the patch
+    would read as dark even when the LED is on."""
     gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
     h, w = gray.shape
     x0, x1 = max(0, int(x) - radius), min(w, int(x) + radius + 1)
@@ -57,17 +59,20 @@ def sample_brightness(frame, x, y, radius=3):
     patch = gray[y0:y1, x0:x1]
     if patch.size == 0:
         return 0.0
-    return float(np.mean(patch))
+    return float(np.max(patch))
 
 
-def find_brightest_point(frame, blur_ksize=9):
+def find_brightest_point(frame, blur_ksize=5):
     """Return ((x, y), brightness) of the single brightest spot in the
-    frame. Used for one-at-a-time fallback capture of individual LEDs
-    (only one LED lit, so no blob-matching ambiguity)."""
+    frame. Used for one-at-a-time capture of individual LEDs (only one LED
+    lit, so no blob-matching ambiguity). The position comes from a lightly
+    blurred copy (robust to a single hot pixel); the brightness is the raw
+    peak nearby, because a heavy blur would dilute a small LED below the
+    detection threshold."""
     gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
     blurred = cv2.GaussianBlur(gray, (blur_ksize, blur_ksize), 0)
-    _min_val, max_val, _min_loc, max_loc = cv2.minMaxLoc(blurred)
-    return max_loc, max_val
+    _min_val, _max_val, _min_loc, max_loc = cv2.minMaxLoc(blurred)
+    return max_loc, sample_brightness(frame, max_loc[0], max_loc[1])
 
 
 def num_bits_needed(num_leds):
@@ -75,10 +80,11 @@ def num_bits_needed(num_leds):
 
 
 def decode_index(bits):
-    """bits: list of 0/1, most-significant bit first -> integer."""
+    """bits: list of 0/1 in capture order, i.e. bits[0] is bit 0 (the
+    least-significant bit) -> integer. Capture lights bit 0 first."""
     value = 0
-    for b in bits:
-        value = (value << 1) | b
+    for position, b in enumerate(bits):
+        value |= b << position
     return value
 
 
@@ -87,9 +93,9 @@ def decode_blobs(blobs, bit_planes, brightness_threshold, num_leds):
     decode each blob's LED index and return the same point-list shape the
     capture scripts write out.
 
-    bit_planes: list of frames (or None for a failed capture), MSB-first
-                is NOT assumed here - caller decides bit order and must
-                keep it consistent between capture and decode.
+    bit_planes: list of frames (or None for a failed capture), in capture
+                order: bit_planes[0] is the frame where only LEDs with bit 0
+                set were lit, bit_planes[1] bit 1, and so on.
     """
     points = [
         {"index": i, "x": None, "y": None, "found": False, "brightness": 0.0}
