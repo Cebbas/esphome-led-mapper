@@ -1,0 +1,11 @@
+esphome/secrets.yaml
+esphome/.esphome/
+esphome/*.bin
+
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+mappings/*.json
+!mappings/.gitkeep

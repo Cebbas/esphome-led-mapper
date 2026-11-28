@@ -1,0 +1,86 @@
+substitutions:
+  name: led-mapper
+  # Match these to your actual strip before flashing
+  led_pin: GPIO16
+  num_leds: "150"
+
+esphome:
+  name: ${name}
+
+esp32:
+  board: esp32dev
+  framework:
+    type: arduino
+
+logger:
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+# Native API with two custom services the mapping script drives:
+#   - set_single_pixel(index, red, green, blue): lights exactly one LED
+#   - clear_all: blanks the whole strip
+# These give the Python side precise, scriptable control over individual
+# pixels without needing a running ESPHome "effect".
+api:
+  encryption:
+    key: !secret api_key
+  services:
+    - service: set_single_pixel
+      variables:
+        index: int
+        red: int
+        green: int
+        blue: int
+      then:
+        - light.addressable_set:
+            id: led_strip
+            range_from: !lambda "return index;"
+            range_to: !lambda "return index;"
+            red: !lambda "return red / 255.0f;"
+            green: !lambda "return green / 255.0f;"
+            blue: !lambda "return blue / 255.0f;"
+    - service: clear_all
+      then:
+        - light.turn_on:
+            id: led_strip
+            red: 0
+            green: 0
+            blue: 0
+            brightness: 100%
+
+light:
+  - platform: fastled_clockless
+    id: led_strip
+    chipset: WS2812B
+    pin: ${led_pin}
+    num_leds: ${num_leds}
+    rgb_order: GRB
+    name: "LED Mapper Strip"
+    restore_mode: ALWAYS_OFF
+
+# Optional: once you've generated a pixel_mapper (see
+# mapper/generate_pixel_mapper.py), you can drop it in here to drive 2D/3D
+# position-aware effects instead of hand-rolled lambdas on the light itself.
+# Example (fill in width/height/pixel_mapper from the generator's output):
+#
+# display:
+#   - platform: addressable_light
+#     id: led_display
+#     addressable_light_id: led_strip
+#     width: 16
+#     height: 16
+#     pixel_mapper: |-
+#       // pasted from generate_pixel_mapper.py
+#     lambda: |-
+#       // position-aware effect goes here, e.g.:
+#       for (int y = 0; y < it.get_height(); y++) {
+#         float brightness = sin(y * 0.3f - millis() * 0.002f) * 0.5f + 0.5f;
+#         it.horizontal_line(0, y, it.get_width(),
+#             Color(0, (int)(brightness * 255), (int)(brightness * 100)));
+#       }
