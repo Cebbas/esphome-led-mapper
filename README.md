@@ -61,6 +61,7 @@ mapper/
   capture_map.py              # ESPHome, slow: one capture per LED (fallback)
   capture_map_wled_fast.py     # WLED, fast: same idea over WLED's JSON API
   capture_map_wled.py          # WLED, slow: one capture per LED (fallback)
+  visualize_mapping.py        # draw the mapping on its reference photo to sanity-check it
   generate_pixel_mapper.py    # raw mapping -> ESPHome pixel_mapper lambda + grid
   generate_wled_ledmap.py     # raw mapping -> WLED ledmap.json
 mappings/
@@ -123,7 +124,25 @@ Either way, use `--camera <path-to-video-file>` instead of `--camera 0` to
 map from a pre-recorded video (e.g. if you'd rather record once and tune
 detection settings afterwards without re-running the capture).
 
-### 3. Generate the ESPHome pixel_mapper
+### 3. Check the result
+
+Every capture script also saves an all-LEDs-lit reference photo next to
+the mapping JSON (`<name>_reference.jpg`). Plot the detected positions on
+top of it to eyeball whether the mapping is actually right, the same kind
+of preview Twinkly's app shows you after mapping:
+
+```bash
+python visualize_mapping.py ../mappings/tree.json \
+    --background ../mappings/tree_reference.jpg
+```
+
+Writes `tree_preview.png`: a green numbered dot per detected LED, thin
+lines joining consecutive wiring-order LEDs (so a cable run that loops
+back oddly is obvious at a glance), and a summary of anything still
+missing. Add `--show` to also pop up a window instead of only saving the
+file.
+
+### 4. Generate the ESPHome pixel_mapper
 
 ```bash
 python generate_pixel_mapper.py ../mappings/tree.json --width 16 --height 16

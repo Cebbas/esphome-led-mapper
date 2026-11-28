@@ -48,7 +48,21 @@ scripts, so any of the four can feed either generator.
 Run either in a dim/dark room — ambient light confuses brightness-based
 detection.
 
-## 3. Generate a WLED `ledmap.json`
+## 3. Check the result
+
+Every capture script also saves an all-LEDs-lit reference photo next to
+the mapping JSON (`<name>_reference.jpg`). Plot the detected positions on
+top of it to eyeball whether the mapping is actually right:
+
+```bash
+python visualize_mapping.py ../mappings/tree.json \
+    --background ../mappings/tree_reference.jpg
+```
+
+Writes `tree_preview.png` with a numbered dot per detected LED and a
+summary of anything still missing.
+
+## 4. Generate a WLED `ledmap.json`
 
 WLED's built-in 2D effects assume pixels are wired in row-major order
 (`index = y * width + x`). A `ledmap.json` remaps your strip's actual
@@ -64,7 +78,7 @@ LEDs that weren't detected during capture are mapped to `-1` (WLED treats
 that as "no physical pixel here" rather than lighting whatever happens to
 be wired to that matrix cell).
 
-## 4. Install the ledmap and enable the matrix
+## 5. Install the ledmap and enable the matrix
 
 1. Open `http://<device-ip>/edit`, upload `ledmap.json` to the device's
    filesystem root.

@@ -97,6 +97,22 @@ async def capture_mapping(args):
         client.execute_service(clear_all, {})
         time.sleep(args.settle_time)
 
+        # Reference photo (all LEDs lit) for visualize_mapping.py --background.
+        for index in range(args.num_leds):
+            client.execute_service(
+                set_single_pixel, {"index": index, "red": 255, "green": 255, "blue": 255}
+            )
+        time.sleep(args.settle_time)
+        reference_frame = grab_stable_frame(cap)
+        if reference_frame is not None:
+            reference_path = args.reference_photo or str(
+                Path(args.output).with_name(Path(args.output).stem + "_reference.jpg")
+            )
+            cv2.imwrite(reference_path, reference_frame)
+            print(f"Saved reference photo to {reference_path} (use it with visualize_mapping.py)")
+        client.execute_service(clear_all, {})
+        time.sleep(args.settle_time)
+
         points = []
         for index in range(args.num_leds):
             client.execute_service(
@@ -170,6 +186,10 @@ def parse_args():
                    help="Seconds to wait after lighting a pixel before capturing (default 0.25)")
     p.add_argument("--brightness-threshold", type=float, default=150.0,
                    help="Minimum brightness (0-255) to count a detection as found (default 150)")
+    p.add_argument("--reference-photo",
+                   help="Where to save the all-LEDs-lit reference photo "
+                        "(default: <output>_reference.jpg) - feed it to "
+                        "visualize_mapping.py --background to check the result")
     p.add_argument("--output", required=True, help="Path to write the raw mapping JSON to")
     return p.parse_args()
 

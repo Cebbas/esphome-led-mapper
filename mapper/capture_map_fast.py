@@ -93,6 +93,12 @@ async def capture_mapping(args):
             "merged into one blob or weren't bright enough)."
         )
 
+        reference_path = args.reference_photo or str(
+            Path(args.output).with_name(Path(args.output).stem + "_reference.jpg")
+        )
+        cv2.imwrite(reference_path, frame)
+        print(f"Saved reference photo to {reference_path} (use it with visualize_mapping.py)")
+
         # Step 2: one frame per bit, sampling each blob's brightness there.
         nbits = num_bits_needed(args.num_leds)
         bit_planes = []
@@ -172,6 +178,10 @@ def parse_args():
     p.add_argument("--no-retry-missing", action="store_true",
                    help="Don't fall back to one-at-a-time capture for LEDs the fast "
                         "method couldn't decode (default: do retry them)")
+    p.add_argument("--reference-photo",
+                   help="Where to save the all-LEDs-lit reference photo "
+                        "(default: <output>_reference.jpg) - feed it to "
+                        "visualize_mapping.py --background to check the result")
     p.add_argument("--output", required=True, help="Path to write the raw mapping JSON to")
     return p.parse_args()
 
