@@ -60,6 +60,16 @@ def sample_brightness(frame, x, y, radius=3):
     return float(np.mean(patch))
 
 
+def find_brightest_point(frame, blur_ksize=9):
+    """Return ((x, y), brightness) of the single brightest spot in the
+    frame. Used for one-at-a-time fallback capture of individual LEDs
+    (only one LED lit, so no blob-matching ambiguity)."""
+    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+    blurred = cv2.GaussianBlur(gray, (blur_ksize, blur_ksize), 0)
+    _min_val, max_val, _min_loc, max_loc = cv2.minMaxLoc(blurred)
+    return max_loc, max_val
+
+
 def num_bits_needed(num_leds):
     return max(1, math.ceil(math.log2(max(num_leds, 2))))
 

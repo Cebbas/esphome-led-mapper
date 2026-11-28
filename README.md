@@ -105,10 +105,13 @@ python capture_map_fast.py --host led-mapper.local \
 ```
 
 This needs LEDs spaced out enough that the camera can see several lit at
-once as *separate* blobs (see `structured_light.py` for how it works). If
-your LEDs are packed too densely for that - adjacent ones blur into one
-blob - fall back to the original one-at-a-time `capture_map.py` instead,
-same arguments:
+once as *separate* blobs (see `structured_light.py` for how it works).
+Any individual LED it still can't decode is automatically retried
+one-at-a-time afterwards (pass `--no-retry-missing` to turn that off), so
+in practice the two methods combine rather than being an either/or. If
+most/all of your LEDs are packed too densely for separate blobs in the
+first place, go straight to the original one-at-a-time `capture_map.py`
+instead, same arguments:
 
 ```bash
 python capture_map.py --host led-mapper.local \

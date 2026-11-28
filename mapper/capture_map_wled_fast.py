@@ -12,8 +12,10 @@ per-pixel network round trip at all within a frame.
 
 Trade-off vs. capture_map_wled.py: needs LEDs to be spaced out enough that
 the camera sees several lit at once as *separate* blobs (step 1 below).
-If your LEDs are packed too densely for that, use capture_map_wled.py
-instead.
+Any individual LED the fast method still can't decode (merged blob, too
+dim, etc.) is automatically retried one-at-a-time afterwards - the two
+methods combine rather than being a strict either/or. Pass
+--no-retry-missing to skip that and just report the misses instead.
 
 Writes the exact same raw mapping JSON format as capture_map_wled.py, so
 it feeds either generator script unchanged.
@@ -27,7 +29,7 @@ from pathlib import Path
 import cv2
 import requests
 
-from structured_light import decode_blobs, find_blobs, num_bits_needed
+from structured_light import decode_blobs, find_blobs, find_brightest_point, num_bits_needed
 
 
 def wled_post(host, payload, timeout=5):
@@ -101,16 +103,45 @@ def capture_mapping(args):
         bit_planes.append(grab_stable_frame(cap))
         print(f"Captured bit plane {bit + 1}/{nbits}")
 
+    points = decode_blobs(blobs, bit_planes, args.brightness_threshold, args.num_leds)
+    missed = [p["index"] for p in points if not p["found"]]
+
+    if missed and not args.no_retry_missing:
+        print(
+            f"\n{len(missed)} LED(s) not decoded by the fast method - "
+            "retrying those one at a time..."
+        )
+        for index in missed:
+            light_subset(args.host, args.segment_id, [index], args.num_leds)
+            time.sleep(args.settle_time)
+            frame = grab_stable_frame(cap)
+            found = False
+            x = y = None
+            brightness = 0.0
+            if frame is not None:
+                (px, py), brightness = find_brightest_point(frame)
+                if brightness >= args.brightness_threshold:
+                    x, y = int(px), int(py)
+                    found = True
+            points[index] = {
+                "index": index,
+                "x": x,
+                "y": y,
+                "found": found,
+                "brightness": float(brightness),
+            }
+            status = "OK  " if found else "MISS"
+            print(f"  retry [{index}] {status}  x={x} y={y} brightness={brightness:.0f}")
+        missed = [p["index"] for p in points if not p["found"]]
+
     clear_segment(args.host, args.segment_id, args.num_leds)
     cap.release()
 
-    points = decode_blobs(blobs, bit_planes, args.brightness_threshold, args.num_leds)
-    missed = [p["index"] for p in points if not p["found"]]
     if missed:
         print(
-            f"\n{len(missed)} LED(s) not decoded: {missed}\n"
-            "Try a darker room, a lower --brightness-threshold, spacing "
-            "LEDs further apart, or falling back to capture_map_wled.py.",
+            f"\n{len(missed)} LED(s) still not detected: {missed}\n"
+            "Try a darker room, a lower --brightness-threshold, or a "
+            "longer --settle-time, then re-run.",
             file=sys.stderr,
         )
 
@@ -134,6 +165,9 @@ def parse_args():
                    help="Seconds to wait after a pattern change before capturing (default 0.3)")
     p.add_argument("--brightness-threshold", type=float, default=150.0,
                    help="Minimum brightness (0-255) to count as lit (default 150)")
+    p.add_argument("--no-retry-missing", action="store_true",
+                   help="Don't fall back to one-at-a-time capture for LEDs the fast "
+                        "method couldn't decode (default: do retry them)")
     p.add_argument("--output", required=True, help="Path to write the raw mapping JSON to")
     return p.parse_args()
 

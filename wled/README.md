@@ -30,8 +30,12 @@ python capture_map_wled_fast.py --host wled-tree.local \
 ```
 
 This needs LEDs spaced out enough that the camera sees several lit at
-once as separate blobs. If yours are packed too densely for that, fall
-back to the original one-LED-at-a-time version instead, same arguments:
+once as separate blobs. Any individual LED it still can't decode is
+automatically retried one-at-a-time afterwards (pass `--no-retry-missing`
+to turn that off), so in practice the two methods combine rather than
+being an either/or. If most/all of your LEDs are packed too densely for
+separate blobs in the first place, go straight to the original
+one-LED-at-a-time version instead, same arguments:
 
 ```bash
 python capture_map_wled.py --host wled-tree.local \
