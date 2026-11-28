@@ -56,10 +56,13 @@ wled/
   README.md                  # WLED-specific setup + usage (no firmware config needed)
 mapper/
   requirements.txt
-  capture_map.py             # ESPHome: steps through LEDs, captures frames, builds raw mapping
-  capture_map_wled.py        # WLED: same, driven over WLED's JSON API
-  generate_pixel_mapper.py   # raw mapping -> ESPHome pixel_mapper lambda + grid
-  generate_wled_ledmap.py    # raw mapping -> WLED ledmap.json
+  structured_light.py        # shared binary/Gray-code blob detection + decode logic
+  capture_map_fast.py         # ESPHome, fast: O(log N) captures via structured light
+  capture_map.py              # ESPHome, slow: one capture per LED (fallback)
+  capture_map_wled_fast.py     # WLED, fast: same idea over WLED's JSON API
+  capture_map_wled.py          # WLED, slow: one capture per LED (fallback)
+  generate_pixel_mapper.py    # raw mapping -> ESPHome pixel_mapper lambda + grid
+  generate_wled_ledmap.py     # raw mapping -> WLED ledmap.json
 mappings/
   .gitkeep                   # captured mapping JSON files land here
 ```
@@ -88,17 +91,34 @@ flashing.
 
 ### 2. Capture the mapping
 
+**Recommended: the fast method.** `capture_map_fast.py` uses binary
+structured light to find every LED's position in `ceil(log2(num_leds)) + 1`
+camera captures instead of one capture per LED - for 150 LEDs, about 9
+frames instead of 150, so mapping takes seconds instead of minutes:
+
 ```bash
 cd mapper
 pip install -r requirements.txt
+python capture_map_fast.py --host led-mapper.local \
+    --encryption-key "<api_key from secrets.yaml>" \
+    --num-leds 150 --camera 0 --output ../mappings/tree.json
+```
+
+This needs LEDs spaced out enough that the camera can see several lit at
+once as *separate* blobs (see `structured_light.py` for how it works). If
+your LEDs are packed too densely for that - adjacent ones blur into one
+blob - fall back to the original one-at-a-time `capture_map.py` instead,
+same arguments:
+
+```bash
 python capture_map.py --host led-mapper.local \
     --encryption-key "<api_key from secrets.yaml>" \
     --num-leds 150 --camera 0 --output ../mappings/tree.json
 ```
 
-Use `--camera <path-to-video-file>` instead of `--camera 0` to map from a
-pre-recorded video (e.g. if you'd rather record once and tune detection
-settings afterwards without re-blinking the strip).
+Either way, use `--camera <path-to-video-file>` instead of `--camera 0` to
+map from a pre-recorded video (e.g. if you'd rather record once and tune
+detection settings afterwards without re-running the capture).
 
 ### 3. Generate the ESPHome pixel_mapper
 
@@ -119,9 +139,12 @@ firmware config required.
 
 ## Next steps / known gaps
 
-- [ ] Validate brightest-pixel detection against a real strip + room;
-      may need exposure/threshold tuning or a dedicated "find blob"
-      algorithm (contour centroid vs. simple max-pixel) for noisy sensors
+- [ ] Validate blob/brightness detection against a real strip + room;
+      may need exposure/threshold tuning for noisy sensors
+- [ ] Ambient-light robustness for the fast method: capture each bit
+      plane's complement too and compare brightness *differences* rather
+      than an absolute threshold (standard Gray-code structured-light
+      practice) - more reliable under imperfect darkness
 - [ ] 3D mapping (multiple camera angles, like `aaknitt/pixel_mapper`) —
       current version is 2D-only (single camera view)
 - [ ] Optional: auto-discover the device via mDNS instead of passing `--host`

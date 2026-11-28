@@ -17,20 +17,31 @@ In the WLED web UI:
 
 ## 2. Capture the mapping
 
-Same idea as the ESPHome version: light one LED at a time, photograph it,
-find the brightest point.
+**Recommended: the fast method.** `capture_map_wled_fast.py` finds every
+LED's position in `ceil(log2(num_leds)) + 1` camera captures (binary
+structured light - see `../mapper/structured_light.py`) instead of one
+capture per LED, so mapping takes seconds instead of minutes:
 
 ```bash
 cd mapper
 pip install -r requirements.txt
+python capture_map_wled_fast.py --host wled-tree.local \
+    --num-leds 150 --camera 0 --output ../mappings/tree.json
+```
+
+This needs LEDs spaced out enough that the camera sees several lit at
+once as separate blobs. If yours are packed too densely for that, fall
+back to the original one-LED-at-a-time version instead, same arguments:
+
+```bash
 python capture_map_wled.py --host wled-tree.local \
     --num-leds 150 --camera 0 --output ../mappings/tree.json
 ```
 
-This uses the same raw mapping JSON format as the ESPHome capture script,
-so either one can feed into either generator below.
+Both write the same raw mapping JSON format as the ESPHome capture
+scripts, so any of the four can feed either generator.
 
-Run it in a dim/dark room — ambient light confuses brightest-pixel
+Run either in a dim/dark room — ambient light confuses brightness-based
 detection.
 
 ## 3. Generate a WLED `ledmap.json`
