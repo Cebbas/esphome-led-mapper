@@ -79,9 +79,36 @@ print("4-view kinds:", counts)
 assert counts.get("measured", 0) > 100
 
 # --- ledmap output -----------------------------------------------------------
+# WLED: map[cell] = physical LED index, one entry per grid cell, -1 = gap.
 lm, coll = mapping.build_ledmap(raw, 16, 16)
-data = json.loads(mapping.ledmap_json(lm, 16, 16))
-assert data["width"] == 16 and data["height"] == 16 and len(data["map"]) == N
+assert len(lm) == 16 * 16, len(lm)
+placed = [v for v in lm if v != -1]
+assert len(placed) == len(set(placed)), "an LED appears twice"
+assert len(placed) + coll == sum(1 for p in raw["points"] if p["found"])
+text = mapping.ledmap_json(lm, 16, 16)
+data = json.loads(text)
+assert list(data)[:2] == ["width", "height"], "width/height must precede map"
+assert data["width"] == 16 and data["height"] == 16 and len(data["map"]) == 256
 assert mapping.LEDMAP_FILENAME == "ledmap1.json"
+# a cell holds the LED that was gridded there
+cells = {i: (gx, gy) for i, gx, gy in mapping._grid_cells(raw, 16, 16)}
+for cell, led in enumerate(lm):
+    if led != -1:
+        assert cells[led] == (cell % 16, cell // 16)
 print("ledmap ok, collisions", coll)
+
+# --- grid suggestion ---------------------------------------------------------
+g = mapping.suggest_grid(raw)
+lm2, coll2 = mapping.build_ledmap(raw, g["width"], g["height"])
+assert coll2 <= max(1, int(0.01 * len(placed))) + 1, (g, coll2)
+assert g["width"] * g["height"] < 40000
+print("suggested grid:", g)
+
+# --- height ordering ----------------------------------------------------------
+order = mapping.height_ledmap(raw)
+assert sorted(order) == list(range(N)), "height map must be a permutation"
+ys = {p["index"]: p["y"] for p in raw["points"] if p["found"]}
+seq = [ys[i] for i in order if i in ys]
+assert seq == sorted(seq, reverse=True), "not bottom-first"
+print("height ledmap ok")
 print("ALL OK")

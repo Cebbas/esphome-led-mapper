@@ -1,4 +1,4 @@
-import { mapLeds } from "./led-mapper-algo.js?v=0.1.0";
+import { mapLeds, testDetection } from "./led-mapper-algo.js?v=0.2.0";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -46,12 +46,13 @@ const HTML = `
       <label>Brightness threshold<input id="threshold" type="number" value="150" min="20" max="250"></label>
       <label>Settle time (ms)<input id="settle" type="number" value="400" min="100" step="50"></label>
     </div>
-    <div class="hint">One view is enough for a wall or flat layout. For a tree, map from 4 sides (0, 90, 180, 270) with the camera at the same height and distance, walking the same way round.</div>
+    <div class="hint">One view is enough for a wall or flat layout. For a tree, map from 4 sides (0, 90, 180, 270) with the camera at the same height and distance, walking the same way round. 8 views, 45 degrees apart, cover LEDs hidden deep in the branches better. Avoid reflections from windows and walls, and cover stray lights in the picture.</div>
     <div id="views" class="views"></div>
   </section>
   <section>
     <h2>2. Camera</h2>
     <div class="row"><button id="cam">Start camera</button>
+      <button id="test" class="secondary" disabled>Test detection</button>
       <button id="map" disabled>Map this view</button></div>
     <video id="video" playsinline muted autoplay></video>
     <div id="status" class="status"></div>
@@ -72,10 +73,12 @@ const HTML = `
       <label>Grid width<input id="gw" type="number" value="16" min="1" max="512"></label>
       <label>Grid height<input id="gh" type="number" value="16" min="1" max="512"></label>
       <label>Output<select id="kind">
-        <option value="wled_ledmap">WLED ledmap1.json</option>
+        <option value="wled_ledmap">WLED ledmap1.json (2D grid)</option>
+        <option value="wled_height_ledmap">WLED ledmap1.json (height order, 1D)</option>
         <option value="esphome_pixel_mapper">ESPHome pixel_mapper</option>
         <option value="raw_2d">Raw 2D mapping (JSON)</option>
         <option value="mapping_3d">3D mapping (JSON)</option></select></label>
+      <button id="suggest" class="secondary">Suggest grid size</button>
       <button id="gen">Generate</button>
       <button id="install" class="secondary">Install ledmap on WLED</button>
     </div>
@@ -120,6 +123,8 @@ class LedMapperPanel extends HTMLElement {
       this.dispatchEvent(new Event("hass-toggle-menu", { bubbles: true, composed: true }));
     this.$("cam").onclick = () => this._toggleCamera();
     this.$("map").onclick = () => this._run(() => this._map());
+    this.$("test").onclick = () => this._run(() => this._test());
+    this.$("suggest").onclick = () => this._run(() => this._suggest());
     this.$("save").onclick = () => this._run(() => this._saveView());
     this.$("discard").onclick = () => { this._last = null; this.$("resultBox").hidden = true; };
     this.$("device").onchange = () => this._loadViews();
@@ -208,6 +213,7 @@ class LedMapperPanel extends HTMLElement {
     await v.play().catch(() => {});
     this.$("cam").textContent = "Stop camera";
     this.$("map").disabled = false;
+    this.$("test").disabled = false;
     this._status("Camera running. Keep the phone still, in a dark room, with the strip in view.");
   }
 
@@ -256,8 +262,44 @@ class LedMapperPanel extends HTMLElement {
     }
     this._last = result;
     const found = result.points.filter((p) => p.found).length;
-    this._status(`Done: ${found}/${num_leds} LEDs found. Check the picture below, then save the view.`);
+    const c = result.checks;
+    const extra = c ? ` Spot-check: ${c.checked - c.wrong}/${c.checked} agreed.` : "";
+    this._status(`Done: ${found}/${num_leds} LEDs found.${extra} Check the picture below, then save the view.`);
     this._drawResult(result);
+  }
+
+  async _test() {
+    const entry_id = this.entryId;
+    if (!entry_id) throw new Error("Pick a device first.");
+    if (!this._stream) throw new Error("Start the camera first.");
+    const { num_leds } = await this.ws({ type: "led_mapper/prepare", entry_id });
+    let res;
+    try {
+      res = await testDetection({
+        numLeds: num_leds,
+        threshold: Number(this.$("threshold").value) || 150,
+        settleMs: Number(this.$("settle").value) || 400,
+        setLeds: (on) => this.ws({ type: "led_mapper/set_leds", entry_id, on }),
+        grabFrame: () => this._grabFrame(),
+        sleep,
+      });
+    } finally {
+      await this.ws({ type: "led_mapper/finish", entry_id }).catch(() => {});
+    }
+    this._drawResult({ reference: res.ref, points: res.blobs.map((b, i) => ({ index: i, x: b.x, y: b.y, found: true })) });
+    const n = res.blobs.length;
+    let advice = "Looks reasonable.";
+    if (n < num_leds * 0.6) advice = "Far fewer spots than LEDs: lower the threshold, move closer or raise the strip's brightness.";
+    else if (n > num_leds * 1.2) advice = "More spots than LEDs: raise the threshold or cover reflections and stray lights.";
+    this._status(`Test: ${n} bright spots for ${num_leds} LEDs (dots are numbered by spot, not LED). ${advice}`);
+  }
+
+  async _suggest() {
+    const res = await this.ws({ type: "led_mapper/suggest_grid", entry_id: this.entryId,
+                                auto_center: this.$("autocenter").checked });
+    this.$("gw").value = res.width;
+    this.$("gh").value = res.height;
+    this.$("outNote").textContent = `Suggested ${res.width} x ${res.height} grid (${Math.round(res.fill * 100)}% of cells used, ${res.collisions} LEDs sharing a cell).`;
   }
 
   _drawResult(result) {
@@ -288,7 +330,7 @@ class LedMapperPanel extends HTMLElement {
 
   async _saveView() {
     if (!this._last) return;
-    const { reference, ...mapping } = this._last;
+    const { reference, checks, ...mapping } = this._last;
     const angle = Number(this.$("angle").value) || 0;
     await this.ws({ type: "led_mapper/save_view", entry_id: this.entryId, angle, mapping });
     this._last = null;
@@ -371,8 +413,12 @@ class LedMapperPanel extends HTMLElement {
   }
 
   async _install() {
-    const res = await this.ws({ type: "led_mapper/install_ledmap", ...this._outArgs() });
-    this.$("outNote").textContent = `${res.message} ${res.note} In WLED, set the segment to a 2D matrix with this width and height.`;
+    const kind = this.$("kind").value === "wled_height_ledmap" ? "wled_height_ledmap" : "wled_ledmap";
+    const res = await this.ws({ type: "led_mapper/install_ledmap", kind, ...this._outArgs() });
+    const tail = kind === "wled_ledmap"
+      ? " The map carries its own width and height; if WLED still shows the old size, check Config > 2D Configuration."
+      : " Keep WLED in 1D mode for this map.";
+    this.$("outNote").textContent = `${res.message} ${res.note}${tail}`;
   }
 }
 

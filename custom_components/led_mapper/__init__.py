@@ -27,7 +27,7 @@ from .ws_api import async_register_websocket_commands
 
 _LOGGER = logging.getLogger(__name__)
 _FRONTEND_DIR = Path(__file__).parent / "frontend"
-_VERSION = "0.1.0"
+_VERSION = "0.2.0"
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:

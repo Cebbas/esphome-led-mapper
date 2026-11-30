@@ -64,19 +64,24 @@ summary of anything still missing.
 
 ## 4. Generate a WLED `ledmap1.json`
 
-WLED's built-in 2D effects assume pixels are wired in row-major order
-(`index = y * width + x`). A ledmap remaps your strip's actual
-wiring order into that logical order — see the
-[WLED mapping wiki](https://github.com/Aircoookie/WLED/wiki/Mapping).
+WLED's built-in 2D effects address pixels in row-major order
+(`cell = y * width + x`). The ledmap has one entry per grid cell in that
+order, and each entry is the physical LED (wiring index) that sits in that
+cell, or `-1` where there is none — see the
+[WLED mapping docs](https://kno.wled.ge/advanced/mapping/). The file also
+carries `width` and `height`, so WLED sets the matrix size itself.
 
 ```bash
 python generate_wled_ledmap.py ../mappings/tree.json --width 16 --height 16 \
     --output ledmap1.json
 ```
 
-LEDs that weren't detected during capture are mapped to `-1` (WLED treats
-that as "no physical pixel here" rather than lighting whatever happens to
-be wired to that matrix cell).
+LEDs that weren't detected during capture simply don't appear in the map,
+and cells without an LED are `-1`. If two LEDs land in the same cell the
+second one is left out and a warning is printed: use a larger grid. For a
+tree, roughly half of the cells in use (fill 0.5–0.6) is a good balance
+between resolution and matrix size; the Home Assistant panel has a
+*Suggest grid size* button that finds such a size for you.
 
 ## 5. Install the ledmap and enable the matrix
 

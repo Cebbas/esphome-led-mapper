@@ -107,13 +107,26 @@ export async function mapLeds(opts) {
   const nbits = numBits(numLeds);
   const bitOn = blobs.map(() => []);
   const bitOff = blobs.map(() => []);
+  let recaptured = 0;
+  // A frame where far fewer blobs are lit than the pattern calls for (a
+  // dropped frame, auto exposure kicking in) is captured again once instead
+  // of being allowed to produce wrong bits.
+  const captureFrame = async (list) => {
+    const expected = blobs.length * list.length / numLeds;
+    for (let attempt = 0; ; attempt++) {
+      await setLeds(list);
+      await sleep(settleMs * (attempt + 1));
+      const f = await grabFrame();
+      const lit = blobs.filter((b) => patchMax(f.gray, f.w, f.h, b.x, b.y) >= threshold).length;
+      if (expected < 4 || lit >= 0.5 * expected || attempt >= 1) return f;
+      recaptured++;
+    }
+  };
   for (let bit = 0; bit < nbits; bit++) {
     const ones = all.filter((i) => (i >> bit) & 1);
     const zeros = all.filter((i) => !((i >> bit) & 1));
     for (const [list, store] of [[ones, bitOn], [zeros, bitOff]]) {
-      await setLeds(list);
-      await sleep(settleMs);
-      const f = await grabFrame();
+      const f = await captureFrame(list);
       blobs.forEach((b, k) => store[k].push(patchMax(f.gray, f.w, f.h, b.x, b.y)));
     }
     onProgress(`Decoding bit ${bit + 1}/${nbits}...`);
@@ -122,6 +135,7 @@ export async function mapLeds(opts) {
   const points = all.map((index) => ({ index, x: null, y: null, found: false }));
   const minContrast = threshold / 2;
   let rejected = 0;
+  const candidates = new Map();
   blobs.forEach((b, k) => {
     let index = 0, valid = true;
     for (let bit = 0; bit < nbits; bit++) {
@@ -129,10 +143,44 @@ export async function mapLeds(opts) {
       if (Math.abs(diff) < minContrast) { valid = false; break; }
       if (diff > 0) index |= 1 << bit;
     }
-    if (!valid || index >= numLeds || points[index].found) { rejected++; return; }
-    points[index] = { index, x: Math.round(b.x), y: Math.round(b.y), found: true };
+    if (!valid || index >= numLeds) { rejected++; return; }
+    if (!candidates.has(index)) candidates.set(index, []);
+    candidates.get(index).push(b);
   });
-  if (rejected) onProgress(`${rejected} spot(s) could not be decoded (merged or too dim).`);
+  // Two spots claiming the same LED means at least one is wrong and we
+  // cannot tell which: leave that LED for the one-at-a-time retry.
+  let ambiguous = 0;
+  for (const [index, list] of candidates) {
+    if (list.length > 1) { ambiguous += list.length; continue; }
+    const b = list[0];
+    points[index] = { index, x: Math.round(b.x), y: Math.round(b.y), found: true };
+  }
+  if (rejected || ambiguous)
+    onProgress(`${rejected} spot(s) too dim or merged, ${ambiguous} ambiguous - will retry those LEDs.`);
+
+  // Spot-check a spread of decoded LEDs by lighting each alone.
+  const decoded = points.filter((p) => p.found).map((p) => p.index);
+  const sample = [];
+  const nSample = Math.min(8, decoded.length);
+  for (let k = 0; k < nSample; k++) sample.push(decoded[Math.floor((k + 0.5) * decoded.length / nSample)]);
+  let spotBad = 0;
+  for (let n = 0; n < sample.length; n++) {
+    const index = sample[n];
+    onProgress(`Checking decoded LEDs (${n + 1}/${sample.length})...`);
+    await setLeds([index]);
+    await sleep(settleMs);
+    const f = await grabFrame();
+    const p = brightestPoint(f.gray, f.w, f.h);
+    const q = points[index];
+    if (p.brightness < threshold || Math.hypot(p.x - q.x, p.y - q.y) > 8) {
+      spotBad++;
+      points[index] = p.brightness >= threshold
+        ? { index, x: p.x, y: p.y, found: true }
+        : { index, x: null, y: null, found: false };
+    }
+  }
+  const checks = { checked: sample.length, wrong: spotBad, recaptured, rejected, ambiguous };
+  if (spotBad) onProgress(`${spotBad} of ${sample.length} spot-checks disagreed - raise the settle time if this repeats.`);
 
   const missing = points.filter((p) => !p.found).map((p) => p.index);
   if (retryMissing && missing.length) {
@@ -148,5 +196,18 @@ export async function mapLeds(opts) {
     }
   }
   await setLeds([]);
-  return { led_count: numLeds, frame_width: w, frame_height: h, points, reference: ref };
+  return { led_count: numLeds, frame_width: w, frame_height: h, points, reference: ref, checks };
+}
+
+
+// Light every LED once and count the bright spots, without mapping anything.
+// Lets the user tune threshold and exposure before a full run.
+export async function testDetection(opts) {
+  const { numLeds, setLeds, grabFrame, sleep, threshold = 150, settleMs = 350 } = opts;
+  await setLeds(Array.from({ length: numLeds }, (_, i) => i));
+  await sleep(settleMs);
+  const ref = await grabFrame();
+  await setLeds([]);
+  const blobs = findBlobs(boxBlur(ref.gray, ref.w, ref.h, 1), ref.w, ref.h, threshold);
+  return { blobs, ref };
 }

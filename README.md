@@ -27,13 +27,14 @@ browser).
    WLED (host, segment) or ESPHome (device name, LED count). ESPHome nodes
    must be flashed from `esphome/led-mapper-example.yaml`, which provides the
    services the integration calls.
-3. Open **LED Mapper** in the sidebar, start the camera, map the view, check
-   the picture, save it. For a tree repeat from 4 sides, then press
+3. Open **LED Mapper** in the sidebar, start the camera, press *Test
+   detection* to check the threshold (spots found vs LEDs), map the view,
+   check the picture, save it. For a tree repeat from 4 sides, then press
    *Show 3D preview*. Colours: blue-to-green = measured, red = depth
    estimated from one side only, white = interpolated between neighbours.
    Detections far from their wiring neighbours (reflections, stray lights)
    are dropped before mapping, and short gaps are filled by interpolation.
-4. Generate a WLED `ledmap1.json` (or *Install ledmap on WLED* to upload it),
+4. Press *Suggest grid size*, then generate a WLED `ledmap1.json` (or *Install ledmap on WLED* to upload it),
    or an ESPHome `pixel_mapper`.
 
 The browser only allows camera access on **HTTPS** pages (Nabu Casa, a

@@ -1,21 +1,20 @@
 #!/usr/bin/env python3
 """
 Turn a raw capture_map(_wled).py mapping (LED index -> raw camera pixel
-x,y) into a WLED `ledmap.json`:
-https://github.com/Aircoookie/WLED/wiki/Mapping
+x,y) into a WLED ledmap file:
+https://kno.wled.ge/advanced/mapping/
 
-WLED's built-in 2D effects assume pixels are wired in row-major order
-(index = y * width + x). A ledmap.json remaps your strip's actual wiring
-order into that logical order: `map[i]` is the new (row-major) position
-for the LED that is i-th in wiring order.
+WLED's 2D effects address pixels in row-major order (cell = y * width + x).
+The ledmap has one entry per grid cell, in that order, and each entry is the
+physical LED (wiring index) shown in that cell, or -1 where no LED sits.
+The file carries width and height so WLED sets the matrix size itself.
 
-LEDs that weren't detected during capture (found: false) are mapped to
--1, which WLED treats as "no physical pixel here" - the matrix cell stays
-dark rather than show whatever happens to be wired to that spot.
+If two LEDs land in the same cell (the grid is coarser than the layout
+warrants) the lower wiring index keeps the cell, the other stays unmapped,
+and a warning is printed - use a larger --width/--height.
 
-On a collision (two LEDs landing in the same grid cell because --width/
---height is coarser than the physical layout warrants), the later LED
-(by wiring index) wins and a warning is printed.
+Save as ledmap1.json (WLED loads ledmapN.json as map N) and select it with
+{"ledmap":1} or in WLED's 2D settings.
 """
 import argparse
 import json
@@ -23,9 +22,6 @@ from pathlib import Path
 
 
 def build_ledmap(mapping, width, height):
-    led_count = mapping["led_count"]
-    by_index = {p["index"]: p for p in mapping["points"]}
-
     found_points = [p for p in mapping["points"] if p["found"]]
     if not found_points:
         raise ValueError("No detected LEDs in this mapping - nothing to map.")
@@ -37,27 +33,21 @@ def build_ledmap(mapping, width, height):
     x_range = max(max_x - min_x, 1)
     y_range = max(max_y - min_y, 1)
 
-    ledmap = [-1] * led_count
-    occupied = {}
+    ledmap = [-1] * (width * height)
     collisions = 0
-    for i in range(led_count):
-        p = by_index.get(i)
-        if p is None or not p["found"]:
-            continue
-        gx = round((p["x"] - min_x) / x_range * (width - 1))
-        gy = round((p["y"] - min_y) / y_range * (height - 1))
-        gx = min(max(gx, 0), width - 1)
-        gy = min(max(gy, 0), height - 1)
-        new_index = gy * width + gx
-        if new_index in occupied:
+    for p in sorted(found_points, key=lambda q: q["index"]):
+        gx = min(max(round((p["x"] - min_x) / x_range * (width - 1)), 0), width - 1)
+        gy = min(max(round((p["y"] - min_y) / y_range * (height - 1)), 0), height - 1)
+        cell = gy * width + gx
+        if ledmap[cell] != -1:
             collisions += 1
-        occupied[new_index] = i
-        ledmap[i] = new_index
+            continue
+        ledmap[cell] = p["index"]
 
     if collisions:
         print(
-            f"Warning: {collisions} grid cell collision(s) - a larger "
-            "--width/--height gives finer resolution if this matters for your layout."
+            f"Warning: {collisions} LED(s) shared a grid cell and are left out - "
+            "use a larger --width/--height."
         )
 
     return ledmap
@@ -76,13 +66,14 @@ def main():
 
     mapping = json.loads(Path(args.mapping_file).read_text())
     ledmap = build_ledmap(mapping, args.width, args.height)
+    total = mapping["led_count"]
 
     Path(args.output).write_text(
         json.dumps({"width": args.width, "height": args.height, "map": ledmap})
     )
     mapped = sum(1 for v in ledmap if v != -1)
     print(
-        f"Wrote {args.output}: {mapped}/{len(ledmap)} LEDs mapped into a "
+        f"Wrote {args.output}: {mapped}/{total} LEDs mapped into a "
         f"{args.width}x{args.height} grid."
     )
     print(

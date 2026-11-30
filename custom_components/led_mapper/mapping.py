@@ -261,18 +261,57 @@ def _grid_cells(mapping: dict[str, Any], width: int, height: int):
 
 
 def build_ledmap(mapping: dict[str, Any], width: int, height: int) -> tuple[list[int], int]:
-    """WLED ledmap: map[i] = row-major cell of the i-th wired LED, -1 if
-    unmapped. Returns (map, number of cell collisions)."""
-    ledmap = [-1] * mapping["led_count"]
-    occupied: set[int] = set()
+    """WLED ledmap: one entry per grid cell in row-major order (y * width + x)
+    whose value is the physical LED index shown in that cell, -1 where no LED
+    sits. Returns (map, collisions). A collision is a second LED that landed
+    in an already taken cell; that LED stays unmapped, so use a larger grid."""
+    ledmap = [-1] * (width * height)
     collisions = 0
-    for index, gx, gy in _grid_cells(mapping, width, height):
+    for index, gx, gy in sorted(_grid_cells(mapping, width, height)):
         cell = gy * width + gx
-        if cell in occupied:
+        if ledmap[cell] != -1:
             collisions += 1
-        occupied.add(cell)
-        ledmap[index] = cell
+            continue
+        ledmap[cell] = index
     return ledmap, collisions
+
+
+def suggest_grid(mapping: dict[str, Any], fill: float = 0.55,
+                 max_side: int = 512) -> dict[str, Any]:
+    """Pick a grid with the same aspect ratio as the mapped area and roughly
+    `fill` of the cells occupied, growing it until (almost) no LEDs collide.
+    A tree works well around 0.5-0.6; much sparser makes WLED's virtual
+    matrix large for no gain."""
+    pts = [p for p in mapping["points"] if p.get("found")]
+    if not pts:
+        raise ValueError("No detected LEDs - nothing to map.")
+    xs = [p["x"] for p in pts]
+    ys = [p["y"] for p in pts]
+    aspect = max(max(xs) - min(xs), 1) / max(max(ys) - min(ys), 1)
+    cells = len(pts) / fill
+    h = max(2.0, math.sqrt(cells / aspect))
+    w = max(2.0, aspect * h)
+    allowed = max(0, int(0.01 * len(pts)))
+    for _ in range(40):
+        gw, gh = min(max_side, round(w)), min(max_side, round(h))
+        _map, collisions = build_ledmap(mapping, gw, gh)
+        if collisions <= allowed or (gw >= max_side and gh >= max_side):
+            break
+        w, h = w * 1.08, h * 1.08
+    return {"width": gw, "height": gh, "collisions": collisions,
+            "fill": round(len(pts) / (gw * gh), 2)}
+
+
+def height_ledmap(mapping: dict[str, Any]) -> list[int]:
+    """1D ledmap that only reorders the strip by height (bottom first), for
+    a simple 'effects travel up the tree' result without any 2D setup.
+    map[k] = physical LED shown at logical position k. LEDs with no known
+    position go last, in wiring order."""
+    found = [p for p in mapping["points"] if p.get("found")]
+    order = [p["index"] for p in sorted(found, key=lambda p: (-p["y"], p["index"]))]
+    seen = set(order)
+    order += [i for i in range(mapping["led_count"]) if i not in seen]
+    return order
 
 
 def render_pixel_mapper(mapping: dict[str, Any], width: int, height: int) -> tuple[str, int]:
