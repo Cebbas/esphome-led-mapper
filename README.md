@@ -7,7 +7,7 @@ open. Two backends, same raw mapping format:
 - **[ESPHome](https://esphome.io)** — a custom native-API config, output
   feeds an ESPHome `addressable_light` display's `pixel_mapper` lambda.
 - **[WLED](https://kno.wled.ge)** — stock firmware, driven entirely over
-  its existing JSON API, output is a WLED `ledmap.json`.
+  its existing JSON API, output is a WLED `ledmap1.json`.
 
 Pick whichever you already run; see `wled/README.md` for the WLED-specific
 steps. The rest of this README covers the ESPHome backend.
@@ -29,8 +29,11 @@ browser).
    services the integration calls.
 3. Open **LED Mapper** in the sidebar, start the camera, map the view, check
    the picture, save it. For a tree repeat from 4 sides, then press
-   *Show 3D preview*.
-4. Generate a WLED `ledmap.json` (or *Install ledmap on WLED* to upload it),
+   *Show 3D preview*. Colours: blue-to-green = measured, red = depth
+   estimated from one side only, white = interpolated between neighbours.
+   Detections far from their wiring neighbours (reflections, stray lights)
+   are dropped before mapping, and short gaps are filled by interpolation.
+4. Generate a WLED `ledmap1.json` (or *Install ledmap on WLED* to upload it),
    or an ESPHome `pixel_mapper`.
 
 The browser only allows camera access on **HTTPS** pages (Nabu Casa, a
@@ -67,7 +70,7 @@ is not. Expect to report a bug or two.
      `pixel_mapper` lambda, so you can run arbitrary 2D/3D-aware effects
      (snowfall, plasma, comet, sound-reactive) using real physical LED
      positions instead of wiring order.
-   - **WLED**: a `ledmap.json` so WLED's built-in 2D effects address
+   - **WLED**: a `ledmap1.json` so WLED's built-in 2D effects address
      pixels by physical position instead of wiring order.
 
 ## Status
@@ -97,7 +100,7 @@ mapper/
   combine_views.py            # several camera angles -> 3D mapping + unwrapped 2D mapping
   visualize_3d.py             # 3D mapping -> drag-to-rotate HTML preview
   generate_pixel_mapper.py    # raw mapping -> ESPHome pixel_mapper lambda + grid
-  generate_wled_ledmap.py     # raw mapping -> WLED ledmap.json
+  generate_wled_ledmap.py     # raw mapping -> WLED ledmap1.json
 mappings/
   .gitkeep                   # captured mapping JSON files land here
 ```

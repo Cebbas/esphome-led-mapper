@@ -72,7 +72,7 @@ const HTML = `
       <label>Grid width<input id="gw" type="number" value="16" min="1" max="512"></label>
       <label>Grid height<input id="gh" type="number" value="16" min="1" max="512"></label>
       <label>Output<select id="kind">
-        <option value="wled_ledmap">WLED ledmap.json</option>
+        <option value="wled_ledmap">WLED ledmap1.json</option>
         <option value="esphome_pixel_mapper">ESPHome pixel_mapper</option>
         <option value="raw_2d">Raw 2D mapping (JSON)</option>
         <option value="mapping_3d">3D mapping (JSON)</option></select></label>
@@ -302,7 +302,8 @@ class LedMapperPanel extends HTMLElement {
     const res = await this.ws({ type: "led_mapper/preview", entry_id: this.entryId,
                                 auto_center: this.$("autocenter").checked });
     this._pts = res.points.filter((p) => p.found);
-    this.$("previewInfo").textContent = res.summary + " (red = depth estimated, seen from one side only)";
+    this.$("previewInfo").textContent = res.summary +
+      " (blue-to-green = measured, red = depth estimated from one side, white = interpolated)";
     this.$("three").hidden = false;
     this._drawThree();
   }
@@ -340,7 +341,8 @@ class LedMapperPanel extends HTMLElement {
     ctx.fillStyle = "#0b0f14"; ctx.fillRect(0, 0, W, H);
     for (const q of proj) {
       const t = (q.p.y - ymin) / Math.max(ymax - ymin, 1);
-      ctx.fillStyle = q.p.exact === false ? "#ff5a5a" : `hsl(${240 - t * 120}, 85%, 60%)`;
+      ctx.fillStyle = q.p.kind === "interpolated" ? "#ffffff"
+        : q.p.exact === false ? "#ff5a5a" : `hsl(${240 - t * 120}, 85%, 60%)`;
       ctx.beginPath(); ctx.arc(q.sx, q.sy, 3.5 * devicePixelRatio, 0, 7); ctx.fill();
     }
   }

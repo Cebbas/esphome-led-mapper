@@ -47,6 +47,7 @@ def _check_views(views: list[dict[str, Any]]) -> None:
 
 def _preview_points(views: list[dict[str, Any]], auto_center: bool) -> list[dict[str, Any]]:
     _check_views(views)
+    views, _rejected = mapping.clean_views(views)
     if len(views) == 1:
         return mapping.single_view_points(views[0]["mapping"])
     return mapping.combine_views(views, auto_center)
@@ -54,6 +55,7 @@ def _preview_points(views: list[dict[str, Any]], auto_center: bool) -> list[dict
 
 def _output(views, kind: str, width: int, height: int, auto_center: bool) -> dict[str, str]:
     _check_views(views)
+    views, _rejected = mapping.clean_views(views)
     if kind == "mapping_3d":
         pts = _preview_points(views, auto_center)
         return {"filename": "mapping_3d.json", "note": "x/y/z per LED in camera pixels.",
@@ -64,10 +66,12 @@ def _output(views, kind: str, width: int, height: int, auto_center: bool) -> dic
                 "text": json.dumps(raw, indent=2)}
     if kind == "wled_ledmap":
         ledmap, collisions = mapping.build_ledmap(raw, width, height)
-        note = f"Upload as ledmap.json. {sum(1 for v in ledmap if v != -1)}/{len(ledmap)} LEDs mapped."
+        note = (f"Upload as {mapping.LEDMAP_FILENAME}. "
+                f"{sum(1 for v in ledmap if v != -1)}/{len(ledmap)} LEDs mapped.")
         if collisions:
             note += f" {collisions} grid collisions - try a larger grid."
-        return {"filename": "ledmap.json", "note": note, "text": mapping.ledmap_json(ledmap)}
+        return {"filename": mapping.LEDMAP_FILENAME, "note": note,
+                "text": mapping.ledmap_json(ledmap, width, height)}
     if kind == "esphome_pixel_mapper":
         text, collisions = mapping.render_pixel_mapper(raw, width, height)
         note = f"Paste into addressable_light display (width {width}, height {height})."
@@ -215,16 +219,21 @@ async def ws_preview(hass, connection, msg):
     if (data := _get(hass, connection, msg)) is None:
         return
     try:
-        pts = _preview_points(_sorted_views(data), msg["auto_center"])
+        views = _sorted_views(data)
+        _check_views(views)
+        _cleaned, rejected = mapping.clean_views(views)
+        pts = _preview_points(views, msg["auto_center"])
     except (HomeAssistantError, ValueError) as err:
         connection.send_error(msg["id"], "preview_failed", str(err))
         return
-    found = [p for p in pts if p["found"]]
-    connection.send_result(msg["id"], {
-        "points": pts,
-        "summary": f"{len(found)}/{len(pts)} LEDs mapped, "
-                   f"{sum(1 for p in found if not p['exact'])} depth-estimated",
-    })
+    kinds = [p.get("kind", "missing") for p in pts]
+    summary = (f"{sum(1 for k in kinds if k != 'missing')}/{len(pts)} LEDs placed: "
+               f"{kinds.count('measured')} measured, "
+               f"{kinds.count('depth_estimated')} depth-estimated, "
+               f"{kinds.count('interpolated')} interpolated")
+    if rejected:
+        summary += f"; {rejected} suspicious detections dropped"
+    connection.send_result(msg["id"], {"points": pts, "summary": summary})
 
 
 @websocket_api.require_admin

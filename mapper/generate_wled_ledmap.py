@@ -70,13 +70,16 @@ def main():
     p.add_argument("mapping_file", help="Raw mapping JSON from a capture script")
     p.add_argument("--width", type=int, required=True, help="Target matrix width")
     p.add_argument("--height", type=int, required=True, help="Target matrix height")
-    p.add_argument("--output", default="ledmap.json", help="Output file (default: ledmap.json)")
+    p.add_argument("--output", default="ledmap1.json",
+                   help="Output file (default: ledmap1.json - WLED loads ledmapN.json as map N)")
     args = p.parse_args()
 
     mapping = json.loads(Path(args.mapping_file).read_text())
     ledmap = build_ledmap(mapping, args.width, args.height)
 
-    Path(args.output).write_text(json.dumps({"map": ledmap}))
+    Path(args.output).write_text(
+        json.dumps({"width": args.width, "height": args.height, "map": ledmap})
+    )
     mapped = sum(1 for v in ledmap if v != -1)
     print(
         f"Wrote {args.output}: {mapped}/{len(ledmap)} LEDs mapped into a "
@@ -84,8 +87,8 @@ def main():
     )
     print(
         "\nUpload this file to the device at http://<device-ip>/edit as "
-        "ledmap.json, then in WLED: Config > LED Preferences, set this "
-        "segment's width/height to match, and select the ledmap."
+        "ledmap1.json, then in WLED: Config > 2D Configuration, set the "
+        "matrix width/height to match, reboot, and select ledmap 1."
     )
 
 

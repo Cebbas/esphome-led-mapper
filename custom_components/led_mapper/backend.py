@@ -12,6 +12,8 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
+from .mapping import LEDMAP_FILENAME, LEDMAP_SLOT
+
 _LOGGER = logging.getLogger(__name__)
 _TIMEOUT = aiohttp.ClientTimeout(total=8)
 
@@ -97,7 +99,7 @@ class WledBackend(LedBackend):
 
     async def async_install_ledmap(self, ledmap_text: str) -> str:
         form = aiohttp.FormData()
-        form.add_field("data", ledmap_text.encode(), filename="ledmap.json",
+        form.add_field("data", ledmap_text.encode(), filename=LEDMAP_FILENAME,
                        content_type="application/json")
         try:
             async with self._session.post(
@@ -107,10 +109,12 @@ class WledBackend(LedBackend):
         except (aiohttp.ClientError, TimeoutError) as err:
             raise HomeAssistantError(f"Upload to WLED failed: {err}") from err
         try:
-            await self._post({"ledmap": 0})
-            return "Uploaded ledmap.json and selected it."
+            await self._post({"ledmap": LEDMAP_SLOT})
+            return (f"Uploaded {LEDMAP_FILENAME} and selected map {LEDMAP_SLOT}. "
+                    "If effects look wrong, reboot WLED and select the map in "
+                    "its 2D settings.")
         except HomeAssistantError:
-            return "Uploaded ledmap.json. Reboot WLED to load it."
+            return f"Uploaded {LEDMAP_FILENAME}. Reboot WLED to load it."
 
 
 class EsphomeBackend(LedBackend):

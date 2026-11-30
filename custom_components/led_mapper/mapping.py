@@ -18,6 +18,89 @@ def _found(mapping: dict[str, Any]) -> dict[int, dict[str, Any]]:
     return {p["index"]: p for p in mapping["points"] if p.get("found")}
 
 
+MAX_INTERP_GAP = 8      # fill at most this many missing LEDs in a row
+OUTLIER_FACTOR = 5.0    # a step this many times the typical step is suspect
+
+
+def reject_outliers(mapping: dict[str, Any]) -> tuple[dict[str, Any], int]:
+    """Drop detections that sit far from their neighbours along the wiring.
+
+    The normal LED-to-LED step is learned from the data (median distance
+    between consecutive detected LEDs). A detection is rejected when it is
+    too far, in proportion to the index gap, from the closest detected
+    neighbour on both sides (or the only side it has). Reflections and
+    stray lights typically fail this. Returns (new mapping, rejected)."""
+    pts = {p["index"]: p for p in mapping["points"] if p.get("found")}
+    order = sorted(pts)
+    steps = [math.dist((pts[a]["x"], pts[a]["y"]), (pts[b]["x"], pts[b]["y"]))
+             for a, b in zip(order, order[1:]) if b - a == 1]
+    if len(steps) < 5:
+        return mapping, 0
+    bound = max(statistics.median(steps) * OUTLIER_FACTOR, 2.0)
+
+    def too_far(i: int, j: int) -> bool:
+        d = math.dist((pts[i]["x"], pts[i]["y"]), (pts[j]["x"], pts[j]["y"]))
+        return d > bound * abs(i - j)
+
+    rejected: set[int] = set()
+    for pos, i in enumerate(order):
+        before = order[pos - 1] if pos > 0 else None
+        after = order[pos + 1] if pos + 1 < len(order) else None
+        flags = [too_far(i, n) for n in (before, after) if n is not None]
+        if flags and all(flags):
+            rejected.add(i)
+    if not rejected:
+        return mapping, 0
+    new_points = []
+    for p in mapping["points"]:
+        if p["index"] in rejected:
+            new_points.append({"index": p["index"], "x": None, "y": None,
+                               "found": False})
+        else:
+            new_points.append(p)
+    return {**mapping, "points": new_points}, len(rejected)
+
+
+def clean_views(views: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], int]:
+    """reject_outliers on every view. Returns (views, total rejected)."""
+    out, total = [], 0
+    for v in views:
+        m, n = reject_outliers(v["mapping"])
+        out.append({**v, "mapping": m})
+        total += n
+    return out, total
+
+
+def _interpolate_in_place(points: list[dict[str, Any]], keys: tuple[str, ...]) -> int:
+    """Fill short runs of missing LEDs between two found neighbours by
+    straight-line interpolation along the wiring. Filled points get
+    found=True and estimated=True. Returns how many were filled."""
+    filled = 0
+    known = [i for i, p in enumerate(points) if p.get("found")]
+    for a, b in zip(known, known[1:]):
+        gap = b - a - 1
+        if gap < 1 or gap > MAX_INTERP_GAP:
+            continue
+        for k in range(1, gap + 1):
+            t = k / (gap + 1)
+            p = points[a + k]
+            for key in keys:
+                p[key] = points[a][key] + (points[b][key] - points[a][key]) * t
+            p["found"] = True
+            p["estimated"] = True
+            filled += 1
+    return filled
+
+
+def point_kind(p: dict[str, Any]) -> str:
+    """measured / depth_estimated / interpolated / missing, for the preview."""
+    if not p.get("found"):
+        return "missing"
+    if p.get("estimated"):
+        return "interpolated"
+    return "measured" if p.get("exact", True) else "depth_estimated"
+
+
 def _vertical_offsets(views: list[dict[str, Any]]) -> list[float]:
     """Per-view y offset so views agree on the height of shared LEDs. Each
     view is aligned against the already-aligned view sharing most LEDs."""
@@ -67,6 +150,9 @@ def single_view_points(mapping: dict[str, Any]) -> list[dict[str, Any]]:
             out.append({"index": i, "found": True, "x": round(p["x"] - cx, 1),
                         "y": round(fh - p["y"], 1), "z": 0.0, "views": [0.0],
                         "exact": True})
+    _interpolate_in_place(out, ("x", "y", "z"))
+    for p in out:
+        p["kind"] = point_kind(p)
     return out
 
 
@@ -123,6 +209,9 @@ def combine_views(
         results.append({"index": i, "found": True, "x": round(x, 1),
                         "y": round(frame_h - y, 1), "z": round(z, 1),
                         "views": [o[3] for o in obs], "exact": exact})
+    _interpolate_in_place(results, ("x", "y", "z"))
+    for p in results:
+        p["kind"] = point_kind(p)
     return results
 
 
@@ -145,7 +234,13 @@ def raw_2d_mapping(views: list[dict[str, Any]], auto_center: bool = False) -> di
     """The 2D mapping used for ledmap/pixel_mapper output: the single view
     itself, or the unwrapped combination of several views."""
     if len(views) == 1:
-        return views[0]["mapping"]
+        m = views[0]["mapping"]
+        pts = [dict(p) for p in m["points"]]
+        _interpolate_in_place(pts, ("x", "y"))
+        for p in pts:
+            if p.get("estimated"):
+                p["x"], p["y"] = int(round(p["x"])), int(round(p["y"]))
+        return {**m, "points": pts}
     m = views[0]["mapping"]
     return unwrap(combine_views(views, auto_center), m["frame_width"], m["frame_height"])
 
@@ -198,5 +293,16 @@ def render_pixel_mapper(mapping: dict[str, Any], width: int, height: int) -> tup
     return text, collisions
 
 
-def ledmap_json(ledmap: list[int]) -> str:
-    return json.dumps({"map": ledmap})
+# WLED loads ledmap.json as map 0 and ledmapN.json as map N (1-9). Field
+# reports say a file named plain ledmap.json can misbehave, so we use slot 1.
+LEDMAP_SLOT = 1
+LEDMAP_FILENAME = f"ledmap{LEDMAP_SLOT}.json"
+
+
+def ledmap_json(ledmap: list[int], width: int | None = None,
+                height: int | None = None) -> str:
+    data: dict[str, Any] = {}
+    if width and height:
+        data["width"], data["height"] = width, height
+    data["map"] = ledmap
+    return json.dumps(data)

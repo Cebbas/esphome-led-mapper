@@ -62,16 +62,16 @@ python visualize_mapping.py ../mappings/tree.json \
 Writes `tree_preview.png` with a numbered dot per detected LED and a
 summary of anything still missing.
 
-## 4. Generate a WLED `ledmap.json`
+## 4. Generate a WLED `ledmap1.json`
 
 WLED's built-in 2D effects assume pixels are wired in row-major order
-(`index = y * width + x`). A `ledmap.json` remaps your strip's actual
+(`index = y * width + x`). A ledmap remaps your strip's actual
 wiring order into that logical order — see the
 [WLED mapping wiki](https://github.com/Aircoookie/WLED/wiki/Mapping).
 
 ```bash
 python generate_wled_ledmap.py ../mappings/tree.json --width 16 --height 16 \
-    --output ledmap.json
+    --output ledmap1.json
 ```
 
 LEDs that weren't detected during capture are mapped to `-1` (WLED treats
@@ -80,8 +80,10 @@ be wired to that matrix cell).
 
 ## 5. Install the ledmap and enable the matrix
 
-1. Open `http://<device-ip>/edit`, upload `ledmap.json` to the device's
-   filesystem root.
+1. Open `http://<device-ip>/edit`, upload `ledmap1.json` to the device's
+   filesystem root. WLED loads `ledmapN.json` as map N, so use a numbered
+   name: field reports say a plain `ledmap.json` can misbehave. Reboot
+   WLED so the new map shows up.
 2. **Config → LED Preferences** → under your segment, set **Width** and
    **Height** to the same values you passed to `generate_wled_ledmap.py`,
    and turn the segment into a 2D matrix.
